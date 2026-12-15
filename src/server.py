@@ -37,8 +37,9 @@ from common import AppError, ROOT, load_env  # noqa: E402
 from rag import TOP_K, generate, load_index, search  # noqa: E402
 
 WEB = ROOT / "web"
-MAX_BODY = 16 * 1024
+MAX_BODY = 32 * 1024
 MAX_Q = 300
+MAX_HISTORY = 3        # 只带最近 3 轮，防止 token 越滚越大
 
 # 口令校验：code 为空表示不设防（本地调试）
 ACCESS = {"code": "", "fails": {}}
@@ -59,10 +60,37 @@ def excerpt(text, limit=260):
     return t if len(t) <= limit else t[:limit] + "…"
 
 
-def answer(question, k=TOP_K):
+def clean_history(raw):
+    """只收结构合法的最近几轮 {q, a}，长度截断；非法条目忽略。"""
+    out = []
+    if not isinstance(raw, list):
+        return out
+    for h in raw[-MAX_HISTORY:]:
+        if not isinstance(h, dict):
+            continue
+        q, a = h.get("q"), h.get("a")
+        if not (isinstance(q, str) and isinstance(a, str)):
+            continue
+        q, a = q.strip(), a.strip()
+        if q and a:
+            out.append({"q": q[:MAX_Q], "a": a[:800]})
+    return out
+
+
+def search_query(question, history):
+    """追问时把上一轮问题带进检索 query，否则「那她呢」这类句子检索不到「她」是谁。"""
+    if not history:
+        return question
+    prev = history[-1]["q"]
+    follow = len(question) <= 14 or any(w in question for w in ("那", "这", "她", "他", "它", "呢", "还有", "那个", "这个"))
+    return f"{prev} {question}" if follow else question
+
+
+def answer(question, k=TOP_K, history=None):
     t0 = time.time()
-    hits = search(question, STATE["items"], STATE["vecs"], k)
-    reply = generate(question, hits, STATE["items"])
+    history = history or []
+    hits = search(search_query(question, history), STATE["items"], STATE["vecs"], k)
+    reply = generate(question, hits, STATE["items"], history=history)
     sources = []
     for n, (i, score) in enumerate(hits, 1):
         it = STATE["items"][i]
@@ -194,18 +222,20 @@ class Handler(BaseHTTPRequestHandler):
         if not self._code_ok(code):
             return self._json(401, {"error": "需要口令", "needCode": True})
 
-        q = (payload.get("question") or "").strip()
+        q = payload.get("question")
+        q = q.strip() if isinstance(q, str) else ""
         if not q:
             return self._json(400, {"error": "question 不能为空"})
         if len(q) > MAX_Q:
             return self._json(400, {"error": f"问题太长，最多 {MAX_Q} 字"})
+        history = clean_history(payload.get("history"))
         try:
             k = max(1, min(int(payload.get("k") or TOP_K), 10))
         except (TypeError, ValueError):
             k = TOP_K
 
         try:
-            return self._json(200, answer(q, k))
+            return self._json(200, answer(q, k, history))
         except AppError as e:
             # 配置 / 额度 / key 失效这类问题：原因本来就是给人看的，原样返回，前端能显示
             print(f"[服务不可用] {e}", flush=True)

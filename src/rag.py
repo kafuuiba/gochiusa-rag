@@ -27,6 +27,7 @@ PROMPT = """你是《请问您今天要来点兔子吗？》的考据助手。�
 3. 每个结论后面用 [编号] 标注依据，可以标多个。
 4. 资料之间说法冲突时，把两种说法都列出来，各自标注编号。
 5. 简体中文，简洁，不要大段复述资料原文。
+6. 若上方有多轮历史对话：它只用于理解「她 / 那个 / 那里」等指代；结论仍只能来自本轮资料，历史回答不能当依据，也不要沿用历史回答里的 [编号]。
 
 资料：
 {ctx}
@@ -67,7 +68,7 @@ def build_ctx(hits, items):
     return "\n\n".join(parts)
 
 
-def generate(q, hits, items):
+def generate(q, hits, items, history=None):
     load_env()
     # 生成端可以指向任何 OpenAI 兼容服务：DeepSeek 官方、或硅基流动上的模型
     key = env("CHAT_API_KEY") or env("DEEPSEEK_API_KEY") or env("SILICONFLOW_API_KEY")
@@ -75,9 +76,16 @@ def generate(q, hits, items):
         die("没找到生成用的 key，在 .env 里配 CHAT_API_KEY 或 DEEPSEEK_API_KEY")
     base = env("CHAT_BASE", DEFAULT_BASE).rstrip("/")
     model = env("CHAT_MODEL", DEFAULT_MODEL)
+    # 多轮对话：把前几轮问答按 OpenAI 格式放进 messages，最后一条 user 是本轮带资料的 prompt。
+    # 历史只给「指代」提供上下文，资料仍由本轮检索决定（PROMPT 第 6 条约束）。
+    msgs = []
+    for h in (history or []):
+        msgs.append({"role": "user", "content": h["q"]})
+        msgs.append({"role": "assistant", "content": h["a"]})
+    msgs.append({"role": "user", "content": PROMPT.format(ctx=build_ctx(hits, items), q=q)})
     payload = {
         "model": model,
-        "messages": [{"role": "user", "content": PROMPT.format(ctx=build_ctx(hits, items), q=q)}],
+        "messages": msgs,
         "temperature": 0.2,
     }
     try:

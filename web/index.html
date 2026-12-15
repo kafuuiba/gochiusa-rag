@@ -53,7 +53,10 @@ textarea{
 }
 textarea::placeholder{color:var(--muted)}
 .bar{display:flex; align-items:center; justify-content:space-between; gap:12px; margin-top:6px}
+.bar .left{display:flex; align-items:center; gap:12px; min-width:0; flex-wrap:wrap}
 .hint{color:var(--muted); font-size:12px}
+.linkbtn{border:0; background:none; padding:0; color:var(--muted); font:inherit; font-size:12px; text-decoration:underline; cursor:pointer}
+.linkbtn[hidden]{display:none}
 button.go{
   border:0; border-radius:10px; padding:9px 20px; cursor:pointer; font:inherit; font-weight:600;
   background:var(--accent); color:#fff; transition:opacity .15s, transform .1s;
@@ -75,6 +78,11 @@ button.go:disabled{opacity:.5; cursor:default}
   background:var(--card); border:1px solid var(--line); border-radius:var(--radius);
   box-shadow:var(--shadow); padding:22px 24px; margin-bottom:16px;
 }
+.qline{display:flex; gap:8px; align-items:flex-start; margin:24px 0 9px; font-size:14px; line-height:1.6}
+.qline:first-child{margin-top:0}
+.qmark{flex:0 0 auto; font-size:11px; font-weight:700; color:var(--accent); background:var(--accent-soft);
+  border-radius:5px; padding:1px 6px; margin-top:3px}
+.qtext{font-weight:600; word-break:break-word; white-space:pre-wrap}
 .label{font-size:12px; color:var(--muted); letter-spacing:.08em; margin-bottom:10px}
 .note{font-size:11.5px; color:var(--muted); margin:-6px 0 12px}
 .answer{white-space:pre-wrap; word-break:break-word}
@@ -131,7 +139,7 @@ footer a:hover{border-bottom-color:var(--accent)}
       <h1>点兔考据助手</h1>
     </div>
   </header>
-  <p class="sub">答案只从萌娘百科词条里找，每条结论后面标 <b>[n]</b>，可以回原文核对。资料没写到就直说没有。</p>
+  <p class="sub">答案只从萌娘百科词条里找，每条结论后面标 <b>[n]</b>，可以回原文核对。资料没写到就直说没有。可以连续追问。</p>
 
   <div class="gate" id="gate" hidden>
     <div class="label">需要口令</div>
@@ -146,7 +154,10 @@ footer a:hover{border-bottom-color:var(--accent)}
   <div class="ask" id="askBox">
     <textarea id="q" rows="2" placeholder="比如：理世为什么想当大小姐？纱路在哪打工？"></textarea>
     <div class="bar">
-      <span class="hint">Enter 提问 · Shift+Enter 换行</span>
+      <div class="left">
+        <span class="hint">Enter 提问 · Shift+Enter 换行 · 可连续追问</span>
+        <button class="linkbtn" id="reset" type="button" hidden>清空对话</button>
+      </div>
       <button class="go" id="go">提问</button>
     </div>
   </div>
@@ -182,7 +193,10 @@ const $code = document.getElementById('code');
 const $enter = document.getElementById('enter');
 const $gateErr = document.getElementById('gateErr');
 const KEY = 'gochiusa-code';
+const $reset = document.getElementById('reset');
 let access = localStorage.getItem(KEY) || '';
+let chatHistory = [];   // 最近几轮 {q, a}，随请求发给后端做指代理解
+let roundSeq = 0;       // 每轮唯一前缀，避免多轮时引用 id 冲突
 
 function locked(on){
   $gate.hidden = !on;
@@ -242,7 +256,7 @@ EXAMPLES.forEach(t => {
   b.className = 'chip';
   b.type = 'button';
   b.textContent = t;
-  b.onclick = () => { $q.value = t; ask(); };
+  b.onclick = () => { resetChat(); $q.value = t; ask(); };
   $chips.appendChild(b);
 });
 
@@ -259,28 +273,34 @@ function esc(s){
   return s.replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 }
 
-// 把答案里的 [1] [2] 变成可点的引用号，点击跳到对应出处
-function renderAnswer(text){
+// 把答案里的 [1] [2] 变成可点的引用号，点击跳到对应出处（每轮用 rid 隔离）
+function renderAnswer(text, rid){
   const safe = esc(text);
   return safe.replace(/\[(\d{1,2})\]/g,
-    (m, n) => `<a class="cite" href="#src-${n}" data-n="${n}">${n}</a>`);
+    (m, n) => `<a class="cite" href="#" data-target="src-${rid}-${n}">${n}</a>`);
 }
 
-function skeleton(){
-  $out.style.display = 'block';
-  $out.innerHTML = `<div class="card"><div class="label">检索中</div>
+function addPending(question){
+  const el = document.createElement('div');
+  el.innerHTML = `<div class="qline"><span class="qmark">问</span><span class="qtext">${esc(question)}</span></div>
+    <div class="card"><div class="label">检索中</div>
     <div style="color:var(--muted)"><span class="load"></span> 正在查词条并生成回答…</div></div>`;
+  $out.appendChild(el);
+  $out.style.display = 'block';
+  el.scrollIntoView({behavior:'smooth', block:'end'});
+  return el;
 }
 
 function showError(msg){
   $out.style.display = 'block';
-  $out.innerHTML = `<div class="card err"><div class="label">出错了</div>
-    <div>${esc(msg)}</div></div>`;
+  $out.insertAdjacentHTML('beforeend', `<div class="card err"><div class="label">出错了</div>
+    <div>${esc(msg)}</div></div>`);
 }
 
 function show(data, asked){
+  const rid = ++roundSeq;
   const srcs = data.sources.map(s => `
-    <div class="src" id="src-${s.n}">
+    <div class="src" id="src-${rid}-${s.n}">
       <div class="src-head">
         <span class="num">${s.n}</span>
         <span class="where">${esc(s.source)}</span>
@@ -290,46 +310,62 @@ function show(data, asked){
       <div class="ex">${esc(s.excerpt)}</div>
     </div>`).join('');
 
-  $out.innerHTML = `
+  $out.insertAdjacentHTML('beforeend', `
+    <div class="qline"><span class="qmark">问</span><span class="qtext">${esc(asked)}</span></div>
     <div class="card">
       <div class="label">回答</div>
-      <div class="answer">${renderAnswer(data.answer)}</div>
+      <div class="answer">${renderAnswer(data.answer, rid)}</div>
     </div>
     <div class="card">
       <div class="label">依据 · ${data.sources.length} 段原文 · 用时 ${data.elapsed}s</div>
       <div class="note">括号里的数字是余弦相似度，越高越接近问题</div>
       ${srcs}
-    </div>`;
+    </div>`);
   $out.style.display = 'block';
-
-  $out.querySelectorAll('.cite').forEach(a => {
-    a.addEventListener('click', e => {
-      e.preventDefault();
-      const el = document.getElementById('src-' + a.dataset.n);
-      if (!el) return;
-      el.scrollIntoView({behavior:'smooth', block:'center'});
-      el.classList.add('flash');
-      setTimeout(() => el.classList.remove('flash'), 1400);
-    });
-  });
 }
+
+// 引用跳转用事件委托：每轮追加后不用重新绑定
+$out.addEventListener('click', e => {
+  const a = e.target.closest('.cite');
+  if (!a) return;
+  e.preventDefault();
+  const el = document.getElementById(a.dataset.target);
+  if (!el) return;
+  el.scrollIntoView({behavior:'smooth', block:'center'});
+  el.classList.add('flash');
+  setTimeout(() => el.classList.remove('flash'), 1400);
+});
+
+function resetChat(refocus = true){
+  chatHistory = [];
+  roundSeq = 0;
+  $out.innerHTML = '';
+  $out.style.display = 'none';
+  $reset.hidden = true;
+  if (refocus) $q.focus();
+}
+$reset.addEventListener('click', () => resetChat(true));
 
 async function ask(){
   const question = $q.value.trim();
   if (!question) { $q.focus(); return; }
   $go.disabled = true;
   $go.textContent = '检索中';
-  skeleton();
+  $q.value = '';
+  $q.style.height = 'auto';
+  const pending = addPending(question);
   try{
     const headers = {'Content-Type':'application/json'};
     if (access) headers['X-Access-Code'] = encodeURIComponent(access);
     const r = await fetch('/api/chat', {
       method:'POST',
       headers,
-      body: JSON.stringify({question})
+      // 只带最近 3 轮，避免 token 和请求体越滚越大
+      body: JSON.stringify({question, history: chatHistory.slice(-3)})
     });
     // 网关异常时可能回空响应体，直接 r.json() 会抛 SyntaxError 被 catch 成「连不上服务」
     const data = await r.json().catch(() => ({}));
+    pending.remove();
     if (r.status === 401 && data.needCode) {
       access = '';
       localStorage.removeItem(KEY);
@@ -339,7 +375,12 @@ async function ask(){
     }
     if (!r.ok) return showError(data.error || ('服务暂时不可用（HTTP ' + r.status + '），稍后再试'));
     show(data, question);
+    chatHistory.push({q: question, a: data.answer});
+    if (chatHistory.length > 4) chatHistory = chatHistory.slice(-4);
+    $reset.hidden = false;
+    window.scrollTo({top: document.body.scrollHeight, behavior:'smooth'});
   }catch(err){
+    if (pending && pending.parentNode) pending.remove();
     showError('连不上服务：' + err.message);
   }finally{
     $go.disabled = false;
