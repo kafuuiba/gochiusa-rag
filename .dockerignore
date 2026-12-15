@@ -1,0 +1,10 @@
+# 词条原文体积大且受 CC BY-NC-SA 约束，不进镜像，构建时从本地 data/ 取切块结果
+raw/
+.env
+.git
+.gitignore
+__pycache__/
+*.pyc
+*.png
+*.md
+.venv/
