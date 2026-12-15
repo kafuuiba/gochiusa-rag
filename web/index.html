@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>点兔考据助手</title>
+<meta name="description" content="基于萌娘百科词条的《请问您今天要来点兔子吗？》考据问答，每条结论标注出处。">
+<style>
+:root{
+  --bg:#FBF8F4; --card:#FFFFFF; --ink:#2E2A26; --muted:#8A8177;
+  --line:#EAE3DA; --accent:#8B5E3C; --accent-soft:#F3EAE0; --green:#6F8F6A;
+  --shadow:0 1px 2px rgba(46,42,38,.05), 0 10px 30px rgba(46,42,38,.06);
+  --radius:16px;
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --bg:#1B1917; --card:#242120; --ink:#EDE7DF; --muted:#9C938A;
+    --line:#3A3430; --accent:#D9A87A; --accent-soft:#332B24; --green:#8DAF87;
+    --shadow:0 1px 2px rgba(0,0,0,.3), 0 10px 30px rgba(0,0,0,.25);
+  }
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{
+  background:var(--bg); color:var(--ink);
+  font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif;
+  font-size:15px; line-height:1.75; -webkit-font-smoothing:antialiased;
+}
+.wrap{max-width:800px; margin:0 auto; padding:40px 20px 80px}
+header{display:flex; align-items:center; gap:14px; margin-bottom:6px}
+.mark{width:44px;height:44px;flex:0 0 44px}
+h1{font-size:22px; margin:0; letter-spacing:.01em; font-weight:650}
+.sub{color:var(--muted); font-size:13px; margin:8px 0 0}
+.sub b{color:var(--green); font-weight:600}
+
+.ask{margin:26px 0 18px; background:var(--card); border:1px solid var(--line);
+  border-radius:var(--radius); box-shadow:var(--shadow); padding:14px}
+.gate{margin:26px 0 18px; background:var(--card); border:1px solid var(--line);
+  border-radius:var(--radius); box-shadow:var(--shadow); padding:22px 24px}
+.gate[hidden],.ask[hidden],.chips[hidden]{display:none}
+.gateTip{color:var(--muted); font-size:13px; margin:4px 0 14px}
+.gateRow{display:flex; gap:10px}
+.gateRow input{
+  flex:1; min-width:0; border:1px solid var(--line); border-radius:10px; padding:9px 12px;
+  font:inherit; color:var(--ink); background:transparent; outline:0;
+}
+.gateRow input:focus{border-color:var(--accent)}
+.gateErr{color:#C8635A; font-size:12.5px; margin-top:10px}
+.gateErr:empty{display:none}
+textarea{
+  width:100%; border:0; outline:0; resize:none; background:transparent; color:var(--ink);
+  font:inherit; line-height:1.7; min-height:54px; max-height:160px;
+}
+textarea::placeholder{color:var(--muted)}
+.bar{display:flex; align-items:center; justify-content:space-between; gap:12px; margin-top:6px}
+.hint{color:var(--muted); font-size:12px}
+button.go{
+  border:0; border-radius:10px; padding:9px 20px; cursor:pointer; font:inherit; font-weight:600;
+  background:var(--accent); color:#fff; transition:opacity .15s, transform .1s;
+}
+button.go:hover{opacity:.9}
+button.go:active{transform:translateY(1px)}
+button.go:disabled{opacity:.5; cursor:default}
+
+.chips{display:flex; flex-wrap:wrap; gap:8px; margin-bottom:26px}
+.chip{
+  border:1px solid var(--line); background:transparent; color:var(--muted);
+  border-radius:999px; padding:6px 13px; font:inherit; font-size:12.5px; cursor:pointer;
+  transition:all .15s;
+}
+.chip:hover{border-color:var(--accent); color:var(--accent); background:var(--accent-soft)}
+
+#out{display:none}
+.card{
+  background:var(--card); border:1px solid var(--line); border-radius:var(--radius);
+  box-shadow:var(--shadow); padding:22px 24px; margin-bottom:16px;
+}
+.label{font-size:12px; color:var(--muted); letter-spacing:.08em; margin-bottom:10px}
+.note{font-size:11.5px; color:var(--muted); margin:-6px 0 12px}
+.answer{white-space:pre-wrap; word-break:break-word}
+.answer p{margin:0 0 10px}
+.cite{
+  display:inline-block; min-width:15px; text-align:center; font-size:11px; line-height:15px;
+  padding:0 3px; margin:0 2px; border-radius:4px; cursor:pointer; vertical-align:1px;
+  background:var(--accent-soft); color:var(--accent); font-weight:600; text-decoration:none;
+}
+.cite:hover{background:var(--accent); color:var(--card)}
+.src{border-top:1px solid var(--line); padding:14px 0 2px; margin-top:14px}
+.src:first-of-type{border-top:0}
+.src-head{display:flex; align-items:baseline; gap:8px; flex-wrap:wrap}
+.num{
+  flex:0 0 auto; font-size:11px; font-weight:700; color:var(--accent);
+  background:var(--accent-soft); border-radius:5px; padding:1px 6px;
+}
+.where{font-size:13.5px; font-weight:600}
+.sec{color:var(--muted); font-size:12.5px}
+.score{margin-left:auto; color:var(--muted); font-size:11.5px; font-variant-numeric:tabular-nums}
+.ex{margin-top:6px; color:var(--muted); font-size:13px; line-height:1.7}
+.src.flash{background:var(--accent-soft); border-radius:10px; padding-left:10px; padding-right:10px; margin-left:-10px; margin-right:-10px}
+
+.err{border-color:#C8635A; color:#C8635A}
+.load{display:inline-block; width:14px; height:14px; border:2px solid var(--line);
+  border-top-color:var(--accent); border-radius:50%; animation:spin .7s linear infinite; vertical-align:-2px}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+footer{margin-top:36px; color:var(--muted); font-size:12px; line-height:1.9}
+footer a{color:var(--accent); text-decoration:none; border-bottom:1px solid var(--accent-soft)}
+footer a:hover{border-bottom-color:var(--accent)}
+.stat{font-variant-numeric:tabular-nums}
+@media (max-width:560px){
+  .wrap{padding:28px 16px 60px}
+  .card{padding:18px 16px}
+  h1{font-size:19px}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <svg class="mark" viewBox="0 0 48 48" fill="none" aria-hidden="true">
+      <rect x="1" y="1" width="46" height="46" rx="13" stroke="var(--accent)" stroke-width="1.6" opacity=".55"/>
+      <path d="M16 19c-2.6-4.2-1.4-8 1.6-8 2 0 3.2 2.4 4 4.4" stroke="var(--accent)" stroke-width="1.9" stroke-linecap="round"/>
+      <path d="M32 19c2.6-4.2 1.4-8-1.6-8-2 0-3.2 2.4-4 4.4" stroke="var(--accent)" stroke-width="1.9" stroke-linecap="round"/>
+      <path d="M24 15.5c5.2 0 9 3.6 9 9.2 0 5.4-4 8.8-9 8.8s-9-3.4-9-8.8c0-5.6 3.8-9.2 9-9.2z" stroke="var(--accent)" stroke-width="1.9"/>
+      <circle cx="20.4" cy="24.4" r="1.35" fill="var(--accent)"/>
+      <circle cx="27.6" cy="24.4" r="1.35" fill="var(--accent)"/>
+      <path d="M23 28.6c.5.6 1.5.6 2 0" stroke="var(--accent)" stroke-width="1.6" stroke-linecap="round"/>
+    </svg>
+    <div>
+      <h1>点兔考据助手</h1>
+    </div>
+  </header>
+  <p class="sub">答案只从萌娘百科词条里找，每条结论后面标 <b>[n]</b>，可以回原文核对。资料没写到就直说没有。</p>
+
+  <div class="gate" id="gate" hidden>
+    <div class="label">需要口令</div>
+    <p class="gateTip">这个助手只开放给拿到口令的人，免得陌生人提问把模型额度用光。</p>
+    <div class="gateRow">
+      <input id="code" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="输入口令">
+      <button class="go" id="enter" type="button">进入</button>
+    </div>
+    <div class="gateErr" id="gateErr"></div>
+  </div>
+
+  <div class="ask" id="askBox">
+    <textarea id="q" rows="2" placeholder="比如：理世为什么想当大小姐？纱路在哪打工？"></textarea>
+    <div class="bar">
+      <span class="hint">Enter 提问 · Shift+Enter 换行</span>
+      <button class="go" id="go">提问</button>
+    </div>
+  </div>
+
+  <div class="chips" id="chips"></div>
+  <div id="out"></div>
+
+  <footer>
+    <div id="stat" class="stat">索引加载中…</div>
+    <div>语料来自 <a href="https://zh.moegirl.org.cn" target="_blank" rel="noopener">萌娘百科</a>相关词条，正文遵循 CC BY-NC-SA 4.0，本项目同协议开源、仅非商业使用。</div>
+    <div>回答由模型依据检索到的词条段落生成，可能仍有个别偏差——以标注的词条原文为准。</div>
+  </footer>
+</div>
+
+<script>
+const EXAMPLES = [
+  "智乃第一次叫心爱姐姐，漫画和动画分别是第几话",
+  "纱路在哪里打工",
+  "理世的家庭背景是怎样的",
+  "提比到底是什么",
+  "魔法少女智乃是正篇设定吗",
+  "甘兔庵和 Rabbit House 是什么关系"
+];
+
+const $q = document.getElementById('q');
+const $go = document.getElementById('go');
+const $out = document.getElementById('out');
+const $chips = document.getElementById('chips');
+const $stat = document.getElementById('stat');
+const $gate = document.getElementById('gate');
+const $askBox = document.getElementById('askBox');
+const $code = document.getElementById('code');
+const $enter = document.getElementById('enter');
+const $gateErr = document.getElementById('gateErr');
+const KEY = 'gochiusa-code';
+let access = localStorage.getItem(KEY) || '';
+
+function locked(on){
+  $gate.hidden = !on;
+  $askBox.hidden = on;
+  $chips.hidden = on;
+  if (on) setTimeout(() => $code.focus(), 60);
+}
+
+async function unlock(){
+  const v = $code.value.trim();
+  if (!v) { $gateErr.textContent = '先填口令'; return; }
+  $enter.disabled = true;
+  $enter.textContent = '校验中';
+  try{
+    const r = await fetch('/api/unlock', {
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({code:v})
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) { $gateErr.textContent = d.error || ('HTTP ' + r.status); return; }
+    access = v;
+    localStorage.setItem(KEY, v);
+    $gateErr.textContent = '';
+    locked(false);
+  }catch(err){
+    $gateErr.textContent = '连不上服务：' + err.message;
+  }finally{
+    $enter.disabled = false;
+    $enter.textContent = '进入';
+  }
+}
+
+$enter.addEventListener('click', unlock);
+$code.addEventListener('keydown', e => {
+  if (e.key === 'Enter') { e.preventDefault(); unlock(); }
+});
+
+(async () => {
+  try{
+    const d = await (await fetch('/api/gate')).json();
+    if (!d.required) return;
+    locked(true);
+    if (!access) return;
+    const r = await fetch('/api/unlock', {
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({code:access})
+    });
+    if (r.ok) locked(false);
+    else { access = ''; localStorage.removeItem(KEY); }
+  }catch(e){}
+})();
+
+EXAMPLES.forEach(t => {
+  const b = document.createElement('button');
+  b.className = 'chip';
+  b.type = 'button';
+  b.textContent = t;
+  b.onclick = () => { $q.value = t; ask(); };
+  $chips.appendChild(b);
+});
+
+$q.addEventListener('input', () => {
+  $q.style.height = 'auto';
+  $q.style.height = Math.min($q.scrollHeight, 160) + 'px';
+});
+$q.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); ask(); }
+});
+$go.addEventListener('click', ask);
+
+function esc(s){
+  return s.replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+}
+
+// 把答案里的 [1] [2] 变成可点的引用号，点击跳到对应出处
+function renderAnswer(text){
+  const safe = esc(text);
+  return safe.replace(/\[(\d{1,2})\]/g,
+    (m, n) => `<a class="cite" href="#src-${n}" data-n="${n}">${n}</a>`);
+}
+
+function skeleton(){
+  $out.style.display = 'block';
+  $out.innerHTML = `<div class="card"><div class="label">检索中</div>
+    <div style="color:var(--muted)"><span class="load"></span> 正在查词条并生成回答…</div></div>`;
+}
+
+function showError(msg){
+  $out.style.display = 'block';
+  $out.innerHTML = `<div class="card err"><div class="label">出错了</div>
+    <div>${esc(msg)}</div></div>`;
+}
+
+function show(data, asked){
+  const srcs = data.sources.map(s => `
+    <div class="src" id="src-${s.n}">
+      <div class="src-head">
+        <span class="num">${s.n}</span>
+        <span class="where">${esc(s.source)}</span>
+        <span class="sec">${esc(s.section)}</span>
+        <span class="score">${s.score.toFixed(3)}</span>
+      </div>
+      <div class="ex">${esc(s.excerpt)}</div>
+    </div>`).join('');
+
+  $out.innerHTML = `
+    <div class="card">
+      <div class="label">回答</div>
+      <div class="answer">${renderAnswer(data.answer)}</div>
+    </div>
+    <div class="card">
+      <div class="label">依据 · ${data.sources.length} 段原文 · 用时 ${data.elapsed}s</div>
+      <div class="note">括号里的数字是余弦相似度，越高越接近问题</div>
+      ${srcs}
+    </div>`;
+  $out.style.display = 'block';
+
+  $out.querySelectorAll('.cite').forEach(a => {
+    a.addEventListener('click', e => {
+      e.preventDefault();
+      const el = document.getElementById('src-' + a.dataset.n);
+      if (!el) return;
+      el.scrollIntoView({behavior:'smooth', block:'center'});
+      el.classList.add('flash');
+      setTimeout(() => el.classList.remove('flash'), 1400);
+    });
+  });
+}
+
+async function ask(){
+  const question = $q.value.trim();
+  if (!question) { $q.focus(); return; }
+  $go.disabled = true;
+  $go.textContent = '检索中';
+  skeleton();
+  try{
+    const headers = {'Content-Type':'application/json'};
+    if (access) headers['X-Access-Code'] = encodeURIComponent(access);
+    const r = await fetch('/api/chat', {
+      method:'POST',
+      headers,
+      body: JSON.stringify({question})
+    });
+    // 网关异常时可能回空响应体，直接 r.json() 会抛 SyntaxError 被 catch 成「连不上服务」
+    const data = await r.json().catch(() => ({}));
+    if (r.status === 401 && data.needCode) {
+      access = '';
+      localStorage.removeItem(KEY);
+      showError('口令已失效，重新输入一次');
+      locked(true);
+      return;
+    }
+    if (!r.ok) return showError(data.error || ('服务暂时不可用（HTTP ' + r.status + '），稍后再试'));
+    show(data, question);
+  }catch(err){
+    showError('连不上服务：' + err.message);
+  }finally{
+    $go.disabled = false;
+    $go.textContent = '提问';
+  }
+}
+
+fetch('/api/health').then(r => r.json()).then(d => {
+  if (!d.ok) { $stat.textContent = '索引未就绪'; return; }
+  $stat.textContent = `语料 ${Math.round(d.count)} 块 · 向量 ${d.dim} 维 · ${d.model} · 建库于 ${d.built_at}`;
+}).catch(() => { $stat.textContent = '无法读取索引状态'; });
+</script>
+</body>
+</html>
