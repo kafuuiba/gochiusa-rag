@@ -42,6 +42,13 @@ python src/server.py          # http://127.0.0.1:8000
 - `raw/`（词条原文）与 `data/`（切块 + 向量）不入库，按需自建
 - `ACCESS_CODE` 可选：设置后需先输入口令，`/api/chat` 带 `X-Access-Code`
 
+## 语料与索引
+
+仓库只含代码（约 50 KB）；`raw/` 词条原文与 `data/` 索引不入库，所以直接下载 ZIP 只有代码。
+
+- **直接体验**：到 [Releases](https://github.com/kafuuiba/gochiusa-rag/releases) 下载 `data-index-v1.zip`（约 2.2 MB），解压到仓库根目录得到 `data/`，配好 `.env` 后 `python src/server.py` 即可（也可 `docker build/run`）
+- **重建 / 扩充语料**：按 `词条清单.md` 把词条 HTML 存到 `raw/`（文件名即词条名，如 `香风智乃.html`，可带 `-主要角色01` 这类定位后缀），再跑 `python src/build_index.py`
+
 ## 接口
 
 | 方法 | 路径 | 说明 |
